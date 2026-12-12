@@ -1,0 +1,364 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Rol {
+  ADMIN
+  CAJERO
+  CONTADOR
+}
+
+enum TipoComprobante {
+  FACTURA      // 01
+  BOLETA       // 03
+  NOTA_CREDITO // 07
+}
+
+enum EstadoComprobante {
+  PENDIENTE
+  ACEPTADO
+  OBSERVADO
+  RECHAZADO
+  ANULADO
+}
+
+enum AfectacionIGV {
+  GRAVADO     // 10
+  EXONERADO   // 20
+  INAFECTO    // 30
+  GRATUITO    // 40
+}
+
+enum FiscalMode {
+  MOCK
+  SANDBOX
+  PRODUCTION
+}
+
+enum TipoDocumentoIdentidad {
+  RUC  // 6
+  DNI  // 1
+  CE   // 4
+}
+
+enum UnidadMedida {
+  NIU // NIU - Unidad
+  KG  // KGM - Kilogramo
+  LT  // LTR - Litro
+  M2  // MTK - Metro cuadrado
+  M3  // MTQ - Metro cúbico
+  // Agregar más según catálogo SUNAT (seed en Paso 3)
+}
+
+model Empresa {
+  id                String   @id @default(uuid()) @db.Uuid
+  ruc               String?  @unique @db.VarChar(11)
+  razonSocial       String?  @map("razon_social") @db.Text
+  nombreComercial   String?  @map("nombre_comercial") @db.Text
+  direccion         String?  @db.Text
+  ubigeo            String?  @db.VarChar(6)
+  logo              String?  @db.Text
+  fiscalMode        FiscalMode @default(MOCK) @map("fiscal_mode")
+  proveedorFiscal   String?  @map("proveedor_fiscal") @db.Text
+  credencialesCifradas Bytes? @map("credenciales_cifradas")
+  correoSaliente    Json?    @map("correo_saliente")
+  umbralBoletaIdentificacion Decimal? @default(700) @db.Decimal(14, 2) @map("umbral_boleta_identificacion")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy         String?  @map("created_by") @db.Uuid
+
+  usuarios          Usuario[]
+  productos         Producto[]
+  clientes          Cliente[]
+  series            Serie[]
+  ventas            Venta[]
+  comprobantes      Comprobante[]
+  configuraciones   Configuracion[]
+  auditorias        Auditoria[]
+
+  @@map("empresa")
+}
+
+model Usuario {
+  id                String   @id @default(uuid()) @db.Uuid
+  empresaId         String   @map("empresa_id") @db.Uuid
+  email             String   @unique @db.VarChar(255)
+  passwordHash      String   @map("password_hash") @db.Text
+  nombre            String   @db.VarChar(150)
+  rol               Rol      @default(CAJERO)
+  activo            Boolean  @default(true)
+  mustChangePassword Boolean  @default(true) @map("must_change_password")
+  failedLoginAttempts Int     @default(0) @map("failed_login_attempts")
+  lockedUntil       DateTime? @map("locked_until") @db.Timestamptz(6)
+  ultimoAcceso      DateTime? @map("ultimo_acceso") @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy         String?  @map("created_by") @db.Uuid
+  updatedBy         String?  @map("updated_by") @db.Uuid
+
+  empresa           Empresa       @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  ventas            Venta[]       @relation("VentaCajero")
+  comprobantes      Comprobante[] @relation("ComprobanteUsuario")
+  auditorias        Auditoria[]   @relation("AuditoriaUsuario")
+  refreshTokens     RefreshToken[]
+
+  @@index([empresaId])
+  @@map("usuario")
+}
+
+model Producto {
+  id              String          @id @default(uuid()) @db.Uuid
+  empresaId       String          @map("empresa_id") @db.Uuid
+  codigo          String          @db.VarChar(50)
+  nombre          String          @db.VarChar(200)
+  descripcion     String?         @db.Text
+  precioUnitario  Decimal         @db.Decimal(14, 2) @map("precio_unitario")
+  unidadMedida    UnidadMedida    @map("unidad_medida")
+  afectacionIgv   AfectacionIGV   @map("afectacion_igv")
+  stock           Decimal         @default(0) @db.Decimal(14, 4)
+  activo          Boolean         @default(true)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy       String?         @map("created_by") @db.Uuid
+
+  empresa         Empresa         @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  ventaItems      VentaItem[]
+
+  @@unique([empresaId, codigo])
+  @@index([empresaId])
+  @@map("producto")
+}
+
+model Cliente {
+  id              String                  @id @default(uuid()) @db.Uuid
+  empresaId       String                  @map("empresa_id") @db.Uuid
+  tipoDocumento   TipoDocumentoIdentidad  @map("tipo_documento")
+  numDocumento    String                  @map("num_documento") @db.VarChar(15)
+  razonSocial     String                  @map("razon_social") @db.VarChar(200)
+  direccion       String?                 @db.Text
+  ubigeo          String?                 @db.VarChar(6)
+  email           String?                 @db.VarChar(255)
+  telefono        String?                 @db.VarChar(20)
+  activo          Boolean                 @default(true)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy       String?                 @map("created_by") @db.Uuid
+
+  empresa         Empresa                 @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  ventas          Venta[]
+  comprobantes    Comprobante[]
+
+  @@unique([empresaId, tipoDocumento, numDocumento])
+  @@index([empresaId])
+  @@index([numDocumento])
+  @@map("cliente")
+}
+
+model Serie {
+  id              String            @id @default(uuid()) @db.Uuid
+  empresaId       String            @map("empresa_id") @db.Uuid
+  tipo            TipoComprobante
+  serie           String            @db.VarChar(4)
+  ultimoCorrelativo Int             @default(0) @map("ultimo_correlativo")
+  activa          Boolean           @default(true)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy       String?           @map("created_by") @db.Uuid
+
+  empresa         Empresa           @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  comprobantes    Comprobante[]
+
+  @@unique([empresaId, tipo, serie])
+  @@index([empresaId])
+  @@map("serie")
+}
+
+model Venta {
+  id              String      @id @default(uuid()) @db.Uuid
+  empresaId       String      @map("empresa_id") @db.Uuid
+  clienteId       String      @map("cliente_id") @db.Uuid
+  cajeroId        String      @map("cajero_id") @db.Uuid
+  subtotal        Decimal     @db.Decimal(14, 2)
+  igv             Decimal     @db.Decimal(14, 2)
+  total           Decimal     @db.Decimal(14, 2)
+  moneda          String      @default("PEN") @db.VarChar(3)
+  formaPago       String      @map("forma_pago") @db.VarChar(50)
+  observaciones   String?     @db.Text
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy       String?     @map("created_by") @db.Uuid
+
+  empresa         Empresa     @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  cliente         Cliente     @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  cajero          Usuario     @relation("VentaCajero", fields: [cajeroId], references: [id], onDelete: Restrict)
+  items           VentaItem[]
+  comprobante     Comprobante?
+
+  @@index([empresaId])
+  @@index([createdAt])
+  @@map("venta")
+}
+
+model VentaItem {
+  id              String          @id @default(uuid()) @db.Uuid
+  ventaId         String          @map("venta_id") @db.Uuid
+  productoId      String          @map("producto_id") @db.Uuid
+  cantidad        Decimal         @db.Decimal(14, 4)
+  precioUnitario  Decimal         @db.Decimal(14, 2) @map("precio_unitario")
+  descuento       Decimal         @default(0) @db.Decimal(14, 2)
+  afectacionIgv   AfectacionIGV   @map("afectacion_igv")
+  subtotal        Decimal         @db.Decimal(14, 2)
+  igv             Decimal         @db.Decimal(14, 2)
+  total           Decimal         @db.Decimal(14, 2)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  venta           Venta           @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  producto        Producto        @relation(fields: [productoId], references: [id], onDelete: Restrict)
+
+  @@index([ventaId])
+  @@index([productoId])
+  @@map("venta_item")
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid()) @db.Uuid
+  usuarioId   String   @map("usuario_id") @db.Uuid
+  tokenHash   String   @map("token_hash") @db.Text
+  familyId    String   @map("family_id") @db.Uuid
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById String?  @map("replaced_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  usuario     Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@index([familyId])
+  @@map("refresh_token")
+}
+
+model Comprobante {
+  id                  String              @id @default(uuid()) @db.Uuid
+  empresaId           String              @map("empresa_id") @db.Uuid
+  ventaId             String?             @unique @map("venta_id") @db.Uuid
+  serieId             String              @map("serie_id") @db.Uuid
+  clienteId           String              @map("cliente_id") @db.Uuid
+  usuarioId           String              @map("usuario_id") @db.Uuid
+  tipo                TipoComprobante
+  serie               String              @db.VarChar(4)
+  numero              Int
+  fechaEmision        DateTime            @map("fecha_emision") @db.Timestamptz(6)
+  subtotal            Decimal             @db.Decimal(14, 2)
+  igv                 Decimal             @db.Decimal(14, 2)
+  total               Decimal             @db.Decimal(14, 2)
+  moneda              String              @default("PEN") @db.VarChar(3)
+  estado              EstadoComprobante   @default(PENDIENTE)
+  hashCdr             String?             @map("hash_cdr") @db.Text
+  numeroOrden         String?             @map("numero_orden") @db.VarChar(50)
+  ticket              String?             @db.Text
+  observaciones       String?             @db.Text
+  intentos            Int                 @default(0)
+  proximoReintentoAt  DateTime?           @map("proximo_reintento_at") @db.Timestamptz(6)
+  ultimoError         String?             @map("ultimo_error") @db.Text
+  motivoCodigo        String?             @map("motivo_codigo") @db.VarChar(10)
+  sustento            String?             @db.Text
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy           String?             @map("created_by") @db.Uuid
+
+  empresa             Empresa             @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  venta               Venta?              @relation(fields: [ventaId], references: [id], onDelete: SetNull)
+  serieRel            Serie               @relation(fields: [serieId], references: [id], onDelete: Restrict)
+  cliente             Cliente             @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  usuario             Usuario             @relation("ComprobanteUsuario", fields: [usuarioId], references: [id], onDelete: Restrict)
+  eventos             ComprobanteEvento[]
+  archivos            ArchivoFiscal[]
+  notasCredito        Comprobante[]       @relation("NotaCreditoOrigen")
+  notaCreditoDe       Comprobante?        @relation("NotaCreditoOrigen", fields: [notaCreditoDeId], references: [id], onDelete: SetNull)
+  notaCreditoDeId     String?             @map("nota_credito_de_id") @db.Uuid
+
+  @@unique([empresaId, tipo, serie, numero])
+  @@index([empresaId])
+  @@index([estado])
+  @@index([fechaEmision])
+  @@index([clienteId])
+  @@index([proximoReintentoAt])
+  @@map("comprobante")
+}
+
+model ComprobanteEvento {
+  id              String      @id @default(uuid()) @db.Uuid
+  comprobanteId   String      @map("comprobante_id") @db.Uuid
+  tipo            String      @db.VarChar(50)
+  requestPayload  Json?       @map("request_payload")
+  responsePayload Json?       @map("response_payload")
+  estado          EstadoComprobante?
+  errorCode       String?     @map("error_code") @db.VarChar(20)
+  errorMessage    String?     @map("error_message") @db.Text
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy       String?     @map("created_by") @db.Uuid
+
+  comprobante     Comprobante @relation(fields: [comprobanteId], references: [id], onDelete: Cascade)
+
+  @@index([comprobanteId])
+  @@index([createdAt])
+  @@map("comprobante_evento")
+}
+
+model ArchivoFiscal {
+  id              String      @id @default(uuid()) @db.Uuid
+  comprobanteId   String      @map("comprobante_id") @db.Uuid
+  tipo            String      @db.VarChar(20)
+  nombre          String      @db.VarChar(255)
+  contenido       Bytes
+  mimeType        String      @map("mime_type") @db.VarChar(100)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy       String?     @map("created_by") @db.Uuid
+
+  comprobante     Comprobante @relation(fields: [comprobanteId], references: [id], onDelete: Cascade)
+
+  @@index([comprobanteId])
+  @@map("archivo_fiscal")
+}
+
+model Configuracion {
+  id          String   @id @default(uuid()) @db.Uuid
+  empresaId   String   @map("empresa_id") @db.Uuid
+  clave       String   @db.VarChar(100)
+  valor       Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy   String?  @map("created_by") @db.Uuid
+
+  empresa     Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+
+  @@unique([empresaId, clave])
+  @@map("configuracion")
+}
+
+model Auditoria {
+  id              String   @id @default(uuid()) @db.Uuid
+  empresaId       String   @map("empresa_id") @db.Uuid
+  usuarioId       String?  @map("usuario_id") @db.Uuid
+  accion          String   @db.VarChar(50)
+  entidad         String   @db.VarChar(50)
+  entidadId       String   @map("entidad_id") @db.Uuid
+  antes           Json?
+  despues         Json?
+  ip              String?  @db.VarChar(45)
+  userAgent       String?  @map("user_agent") @db.Text
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  empresa         Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  usuario         Usuario? @relation("AuditoriaUsuario", fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([empresaId])
+  @@index([createdAt])
+  @@index([entidad, entidadId])
+  @@map("auditoria")
+}
