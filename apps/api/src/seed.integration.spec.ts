@@ -1,31 +1,28 @@
 import { PrismaClient } from '@prisma/client';
-import { execSync } from 'child_process';
-import * as path from 'path';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { runSeed } from '../prisma/seed/seed';
 
-const prisma = new PrismaClient();
-
-const hasDatabase =
-  !!process.env.DATABASE_URL &&
-  !process.env.DATABASE_URL.includes('localhost:5432/db');
+let prisma: PrismaClient;
+let hasDatabase: boolean;
 
 describe('Seed - Idempotent and NODE_ENV=production behavior (requires PostgreSQL)', () => {
   beforeAll(() => {
+    hasDatabase =
+      !!process.env.DATABASE_URL &&
+      !process.env.DATABASE_URL.includes('localhost:5432/db');
+      
     if (!hasDatabase) {
       console.log('⏭️  Skipping seed integration tests: no real PostgreSQL');
       return;
     }
-    try {
-      execSync('npx prisma migrate reset --force --skip-seed', {
-        cwd: path.join(__dirname, '../../'),
-        stdio: 'inherit',
-      });
-    } catch (e) {
-      console.log('Migration reset failed:', e);
-    }
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
+    prisma = new PrismaClient({ adapter });
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    if (prisma) {
+      await prisma.$disconnect();
+    }
   });
 
   it('should be idempotent - running twice does not duplicate data', async () => {
@@ -35,7 +32,7 @@ describe('Seed - Idempotent and NODE_ENV=production behavior (requires PostgreSQ
     process.env.INITIAL_ADMIN_EMAIL = 'admin@test.com';
     process.env.INITIAL_ADMIN_PASSWORD = 'TestPass123!';
 
-    execSeed();
+    await runSeed(prisma);
 
     const empresaAfterFirst = await prisma.empresa.findUnique({
       where: { ruc: '20000000001' },
@@ -47,7 +44,7 @@ describe('Seed - Idempotent and NODE_ENV=production behavior (requires PostgreSQ
       where: { empresaId: empresaAfterFirst!.id },
     });
 
-    execSeed();
+    await runSeed(prisma);
 
     const empresaAfterSecond = await prisma.empresa.findUnique({
       where: { ruc: '20000000001' },
@@ -74,7 +71,7 @@ describe('Seed - Idempotent and NODE_ENV=production behavior (requires PostgreSQ
     process.env.INITIAL_ADMIN_EMAIL = 'prod@test.com';
     process.env.INITIAL_ADMIN_PASSWORD = 'ProdPass123!';
 
-    execSeed();
+    await runSeed(prisma);
 
     const empresa = await prisma.empresa.findUnique({
       where: { ruc: '20000000001' },
@@ -103,7 +100,7 @@ describe('Seed - Idempotent and NODE_ENV=production behavior (requires PostgreSQ
       logs.push(args.join(' '));
     };
 
-    execSeed();
+    await runSeed(prisma);
 
     console.log = originalLog;
 
@@ -118,16 +115,4 @@ describe('Seed - Idempotent and NODE_ENV=production behavior (requires PostgreSQ
 
     process.env.NODE_ENV = originalEnv;
   });
-
-  function execSeed() {
-    const seedPath = path.join(__dirname, '../../prisma/seed/seed.ts');
-    execSync(
-      `npx ts-node --compiler-options '{"module":"CommonJS"}' ${seedPath}`,
-      {
-        cwd: path.join(__dirname, '../../'),
-        stdio: 'pipe',
-        env: { ...process.env },
-      },
-    );
-  }
 });

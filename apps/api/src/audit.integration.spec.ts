@@ -1,13 +1,9 @@
 import { PrismaClient } from '@prisma/client';
-import { execSync } from 'child_process';
-import * as path from 'path';
+import { PrismaPg } from '@prisma/adapter-pg';
 import * as argon2 from 'argon2';
 
-const prisma = new PrismaClient();
-
-const hasDatabase =
-  !!process.env.DATABASE_URL &&
-  !process.env.DATABASE_URL.includes('localhost:5432/db');
+let prisma: PrismaClient;
+let hasDatabase: boolean;
 
 describe('Auditoría - Integración (requires PostgreSQL)', () => {
   const testEmpresaId = '11111111-1111-1111-1111-111111111111';
@@ -18,25 +14,25 @@ describe('Auditoría - Integración (requires PostgreSQL)', () => {
   let cajeroPasswordHash: string;
 
   beforeAll(async () => {
-    adminPasswordHash = await argon2.hash('AdminPass123!');
-    cajeroPasswordHash = await argon2.hash('CajeroPass123!');
-
+    hasDatabase =
+      !!process.env.DATABASE_URL &&
+      !process.env.DATABASE_URL.includes('localhost:5432/db');
+      
     if (!hasDatabase) {
       console.log('⏭️  Skipping audit integration tests: no real PostgreSQL');
       return;
     }
-    try {
-      execSync('npx prisma migrate reset --force --skip-seed', {
-        cwd: path.join(__dirname, '../../'),
-        stdio: 'inherit',
-      });
-    } catch (e) {
-      console.log('Migration reset failed:', e);
-    }
+    adminPasswordHash = await argon2.hash('AdminPass123!');
+    cajeroPasswordHash = await argon2.hash('CajeroPass123!');
+    
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
+    prisma = new PrismaClient({ adapter });
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    if (prisma) {
+      await prisma.$disconnect();
+    }
   });
 
   beforeEach(async () => {
@@ -120,16 +116,16 @@ describe('Auditoría - Integración (requires PostgreSQL)', () => {
       expect(audit!.empresaId).toBe(testEmpresaId);
       expect(audit!.ip).toBe('192.168.1.100');
       expect(audit!.userAgent).toBe('test-agent');
-
+      
       const antesStr = JSON.stringify(audit!.antes);
       const despuesStr = JSON.stringify(audit!.despues);
-
+      
       expect(antesStr).not.toContain('passwordHash');
       expect(antesStr).not.toContain('AdminPass123!');
       expect(antesStr).not.toContain('tokenHash');
       expect(antesStr).not.toContain('refreshToken');
       expect(antesStr).not.toContain('credencialesCifradas');
-
+      
       expect(despuesStr).not.toContain('passwordHash');
       expect(despuesStr).not.toContain('refreshToken');
       expect(despuesStr).not.toContain('credencialesCifradas');
@@ -158,7 +154,7 @@ describe('Auditoría - Integración (requires PostgreSQL)', () => {
       expect(audit).toBeTruthy();
       const antesStr = JSON.stringify(audit!.antes);
       const despuesStr = JSON.stringify(audit!.despues);
-
+      
       expect(antesStr).not.toContain('AdminPass123!');
       expect(antesStr).not.toContain('passwordHash');
       expect(despuesStr).not.toContain('passwordHash');
@@ -188,38 +184,24 @@ describe('Auditoría - Integración (requires PostgreSQL)', () => {
           accion: 'CREATE',
           entidad: 'usuario',
           entidadId: newUserId,
-          antes: {
-            email: 'nuevo@test.com',
-            nombre: 'Nuevo User',
-            rol: 'CAJERO',
-          },
-          despues: {
-            id: newUserId,
-            email: 'nuevo@test.com',
-            nombre: 'Nuevo User',
-            rol: 'CAJERO',
-            mustChangePassword: true,
-          },
+          antes: { email: 'nuevo@test.com', nombre: 'Nuevo User', rol: 'CAJERO' },
+          despues: { id: newUserId, email: 'nuevo@test.com', nombre: 'Nuevo User', rol: 'CAJERO', mustChangePassword: true },
           ip: '192.168.1.100',
           userAgent: 'test-agent',
         },
       });
 
       const audit = await prisma.auditoria.findFirst({
-        where: {
-          accion: 'CREATE',
-          entidad: 'usuario',
-          empresaId: testEmpresaId,
-        },
+        where: { accion: 'CREATE', entidad: 'usuario', empresaId: testEmpresaId },
       });
 
       expect(audit).toBeTruthy();
       expect(audit!.usuarioId).toBe(testAdminId);
       expect(audit!.empresaId).toBe(testEmpresaId);
-
+      
       const antesStr = JSON.stringify(audit!.antes);
       const despuesStr = JSON.stringify(audit!.despues);
-
+      
       expect(antesStr).not.toContain('passwordHash');
       expect(antesStr).not.toContain('TempPass123!');
       expect(despuesStr).not.toContain('passwordHash');
@@ -235,12 +217,7 @@ describe('Auditoría - Integración (requires PostgreSQL)', () => {
             accion: 'LOGIN',
             entidad: 'usuario',
             entidadId: 'login',
-            antes: {
-              passwordHash: 'hash',
-              tokenHash: 'token',
-              refreshToken: 'refresh',
-              credencialesCifradas: 'secret',
-            },
+            antes: { passwordHash: 'hash', tokenHash: 'token', refreshToken: 'refresh', credencialesCifradas: 'secret' },
             despues: { passwordHash: 'hash', refreshToken: 'refresh' },
             ip: '1.1.1.1',
             userAgent: 'agent1',
@@ -266,7 +243,7 @@ describe('Auditoría - Integración (requires PostgreSQL)', () => {
       for (const audit of allAudits) {
         const antesStr = JSON.stringify(audit.antes);
         const despuesStr = JSON.stringify(audit.despues);
-
+        
         expect(antesStr).not.toContain('passwordHash');
         expect(antesStr).not.toContain('AdminPass123!');
         expect(antesStr).not.toContain('CajeroPass123!');
@@ -274,7 +251,7 @@ describe('Auditoría - Integración (requires PostgreSQL)', () => {
         expect(antesStr).not.toContain('tokenHash');
         expect(antesStr).not.toContain('refreshToken');
         expect(antesStr).not.toContain('credencialesCifradas');
-
+        
         expect(despuesStr).not.toContain('passwordHash');
         expect(despuesStr).not.toContain('refreshToken');
         expect(despuesStr).not.toContain('credencialesCifradas');

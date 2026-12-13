@@ -1,18 +1,15 @@
 import { PrismaClient } from '@prisma/client';
-import { execSync } from 'child_process';
-import * as path from 'path';
+import { PrismaPg } from '@prisma/adapter-pg';
 import * as argon2 from 'argon2';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuthService } from './modules/auth/auth.service';
 import { UsersModule } from './modules/users/users.module';
+import { DatabaseModule } from './database/database.module';
 import { Rol } from '@prisma/client';
 
-const prisma = new PrismaClient();
-
-const hasDatabase =
-  !!process.env.DATABASE_URL &&
-  !process.env.DATABASE_URL.includes('localhost:5432/db');
+let prisma: PrismaClient;
+let hasDatabase: boolean;
 
 describe('mustChangePassword flag (requires PostgreSQL)', () => {
   const testEmpresaId = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
@@ -23,32 +20,30 @@ describe('mustChangePassword flag (requires PostgreSQL)', () => {
   let authService: AuthService;
 
   beforeAll(async () => {
-    userPasswordHash = await argon2.hash('TempPass123!');
-
+    hasDatabase =
+      !!process.env.DATABASE_URL &&
+      !process.env.DATABASE_URL.includes('localhost:5432/db');
+      
     if (!hasDatabase) {
-      console.log(
-        '⏭️  Skipping mustChangePassword integration tests: no real PostgreSQL',
-      );
+      console.log('⏭️  Skipping mustChangePassword integration tests: no real PostgreSQL');
       return;
     }
-    try {
-      execSync('npx prisma migrate reset --force --skip-seed', {
-        cwd: path.join(__dirname, '../../'),
-        stdio: 'inherit',
-      });
-    } catch (e) {
-      console.log('Migration reset failed:', e);
-    }
+    userPasswordHash = await argon2.hash('TempPass123!');
+    
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
+    prisma = new PrismaClient({ adapter });
 
     app = await Test.createTestingModule({
-      imports: [AuthModule, UsersModule],
+      imports: [AuthModule, UsersModule, DatabaseModule],
     }).compile();
 
     authService = app.get(AuthService);
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    if (prisma) {
+      await prisma.$disconnect();
+    }
     await app.close();
   });
 
@@ -58,12 +53,7 @@ describe('mustChangePassword flag (requires PostgreSQL)', () => {
     await prisma.empresa.deleteMany({ where: { id: testEmpresaId } });
 
     await prisma.empresa.create({
-      data: {
-        id: testEmpresaId,
-        ruc: '20000000001',
-        razonSocial: 'Test SAC',
-        fiscalMode: 'MOCK',
-      },
+      data: { id: testEmpresaId, ruc: '20000000001', razonSocial: 'Test SAC', fiscalMode: 'MOCK' },
     });
   });
 
@@ -81,10 +71,7 @@ describe('mustChangePassword flag (requires PostgreSQL)', () => {
       },
     });
 
-    const tokens = await authService.login({
-      email: 'user@test.com',
-      password: 'TempPass123!',
-    });
+    const tokens = await authService.login({ email: 'user@test.com', password: 'TempPass123!' });
     expect(tokens).toHaveProperty('accessToken');
     expect(tokens).toHaveProperty('refreshToken');
   });
@@ -103,13 +90,10 @@ describe('mustChangePassword flag (requires PostgreSQL)', () => {
       },
     });
 
-    const tokens = await authService.login({
-      email: 'user@test.com',
-      password: 'TempPass123!',
-    });
-
+    const tokens = await authService.login({ email: 'user@test.com', password: 'TempPass123!' });
+    
     await expect(
-      authService.logout(testUserId, tokens.refreshToken),
+      authService.logout(testUserId, tokens.refreshToken)
     ).rejects.toThrow('Debe cambiar su contraseña antes de continuar');
   });
 
@@ -127,14 +111,11 @@ describe('mustChangePassword flag (requires PostgreSQL)', () => {
       },
     });
 
-    await authService.login({
-      email: 'user@test.com',
-      password: 'TempPass123!',
-    });
-
-    await expect(authService.logoutAll(testUserId)).rejects.toThrow(
-      'Debe cambiar su contraseña antes de continuar',
-    );
+    await authService.login({ email: 'user@test.com', password: 'TempPass123!' });
+    
+    await expect(
+      authService.logoutAll(testUserId)
+    ).rejects.toThrow('Debe cambiar su contraseña antes de continuar');
   });
 
   it('should ALLOW change-password when mustChangePassword=true', async () => {
@@ -179,12 +160,9 @@ describe('mustChangePassword flag (requires PostgreSQL)', () => {
       newPassword: 'NewPass123!',
     });
 
-    const tokens = await authService.login({
-      email: 'user@test.com',
-      password: 'NewPass123!',
-    });
+    const tokens = await authService.login({ email: 'user@test.com', password: 'NewPass123!' });
     expect(tokens).toHaveProperty('accessToken');
-
+    
     await authService.logout(testUserId, tokens.refreshToken);
     expect(true).toBe(true);
   });

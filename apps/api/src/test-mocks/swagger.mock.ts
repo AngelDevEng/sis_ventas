@@ -1,0 +1,22 @@
+// Mock for @nestjs/swagger to avoid ESM issues in tests
+module.exports = {
+  ApiTags: () => (target: any) => target,
+  ApiOperation: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiBearerAuth: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiBody: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiParam: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiQuery: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiProperty: () => (target: any, propertyKey: string) => {},
+  ApiPropertyOptional: () => (target: any, propertyKey: string) => {},
+  ApiExtraModels: () => (target: any) => target,
+  ApiOkResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiCreatedResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiBadRequestResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiUnauthorizedResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiForbiddenResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiNotFoundResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiInternalServerErrorResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  ApiDefaultResponse: () => (target: any, propertyKey: string, descriptor: PropertyDescriptor) => descriptor,
+  getSchemaPath: () => '',
+};
